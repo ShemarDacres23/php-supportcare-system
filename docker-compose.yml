@@ -1,0 +1,55 @@
+# SQLTools MySQL Connection (VS Code)
+# ------------------------------------
+# Install the "SQLTools" and "SQLTools MySQL/MariaDB" extensions in VS Code.
+# 1. Click the SQLTools icon (database cylinder) on the Activity Bar.
+# 2. Click "Add New Connection" (plug/plus icon) and select MySQL.
+# 3. Fill in the connection settings to match this docker-compose.yml:
+#
+#    Connection name : SupportCare DB   (or any name you like)
+#    Server Address  : localhost
+#    Port            : 3306
+#    Database        : supportcare_db
+#    Username        : supportcare_user
+#    Password        : secret123
+#    Save password   : ✔ (optional, for convenience)
+#
+# 4. Click "Test Connection" to verify VS Code can talk to the MySQL
+#    container, then click "Save Connection".
+
+
+version: '3.8'
+
+services:
+  web:
+    build: .
+    container_name: supportcare_web
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      - db
+    environment:
+      - DB_HOST=db
+      - DB_NAME=supportcare_db
+      - DB_USER=supportcare_user
+      - DB_PASS=secret123
+
+  db:
+    image: mysql:8.0
+    container_name: supportcare_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: supportcare_db
+      MYSQL_USER: supportcare_user
+      MYSQL_PASSWORD: secret123
+    ports:
+      - "3309:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+
+volumes:
+  db_data:
+
