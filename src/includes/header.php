@@ -1,9 +1,9 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 $current_page = basename($_SERVER['PHP_SELF']);
-$is_auth_page = in_array($current_page, ['login.php', 'register.php']);
+$is_auth_page = in_array(
+    $current_page,
+    ['login.php', 'register.php']
+);
 ?>
 <!DOCTYPE html>
 <html lang="en">
