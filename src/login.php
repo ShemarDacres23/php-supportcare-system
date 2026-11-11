@@ -4,6 +4,10 @@ require_once __DIR__ . '/db.php';
 $error = '';
 $email = '';
 
+// Retrieve a message from an expired, restricted or unavailable account.
+$authNotice = $_SESSION['auth_notice'] ?? '';
+unset($_SESSION['auth_notice']);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_valid_csrf();
 
@@ -15,15 +19,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare(
                 'SELECT * FROM users WHERE email = ? LIMIT 1'
             );
-            $stmt->execute([$email]);
 
+            $stmt->execute([$email]);
             $user = $stmt->fetch();
 
             if ($user) {
-                if (isset($user['is_active']) && (int) $user['is_active'] === 0) {
+                if ((int) $user['is_active'] !== 1) {
                     $error = 'This account has been restricted by an administrator.';
 
                 } elseif (password_verify($password, $user['password'])) {
+                    // Prevent session fixation after successful authentication.
                     session_regenerate_id(true);
 
                     $_SESSION['user_id'] = $user['id'];
@@ -46,6 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         } catch (PDOException $e) {
             error_log('SupportCare login database error: ' . $e->getMessage());
+
             $error = 'We could not complete your sign-in right now. Please try again.';
         }
 
@@ -67,6 +73,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                 <h3 class="card-title text-center mb-4 text-primary fw-bold">
                     Sign In
                 </h3>
+
+                <?php if ($authNotice !== ''): ?>
+                    <div class="alert alert-warning" role="alert">
+                        <?= e($authNotice) ?>
+                    </div>
+                <?php endif; ?>
 
                 <?php if ($error !== ''): ?>
                     <div class="alert alert-danger" role="alert">
