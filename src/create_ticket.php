@@ -2,39 +2,123 @@
 require_once __DIR__ . '/db.php';
 
 if (!isset($_SESSION['user_id'])) {
-    header("Location: /login.php");
+    header('Location: /login.php');
     exit;
 }
 
 $error = '';
 
+$title = '';
+$description = '';
+$priority = 'Medium';
+
+$allowedPriorities = ['Low', 'Medium', 'High', 'Urgent'];
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $title = trim($_POST['title']);
-    $description = trim($_POST['description']);
-    $priority = $_POST['priority'];
-    $user_id = $_SESSION['user_id'];
-    $screenshot_path = null;
+    require_valid_csrf();
 
-    if (!empty($_FILES['screenshot']['name'])) {
-        $target_dir = __DIR__ . "/assets/uploads/";
-        if (!is_dir($target_dir)) {
-            mkdir($target_dir, 0777, true);
-        }
-        $file_name = time() . '_' . basename($_FILES["screenshot"]["name"]);
-        $target_file = $target_dir . $file_name;
+    $title = trim($_POST['title'] ?? '');
+    $description = trim($_POST['description'] ?? '');
+    $priority = $_POST['priority'] ?? 'Medium';
 
-        if (move_uploaded_file($_FILES["screenshot"]["tmp_name"], $target_file)) {
-            $screenshot_path = "/assets/uploads/" . $file_name;
-        }
-    }
-
-    if (!empty($title) && !empty($description)) {
-        $stmt = $pdo->prepare("INSERT INTO tickets (user_id, title, description, priority, screenshot_path) VALUES (?, ?, ?, ?, ?)");
-        $stmt->execute([$user_id, $title, $description, $priority, $screenshot_path]);
-        header("Location: /index.php");
-        exit;
+    if ($title === '' || $description === '') {
+        $error = 'Please fill in all required fields.';
+    } elseif (strlen($title) > 255) {
+        $error = 'The issue title cannot exceed 255 characters.';
+    } elseif (!in_array($priority, $allowedPriorities, true)) {
+        $error = 'Please select a valid priority.';
     } else {
-        $error = "Please fill in all required fields.";
+        $screenshotPath = null;
+        $uploadedFile = null;
+
+        try {
+            if (isset($_FILES['screenshot']) &&
+                $_FILES['screenshot']['error'] !== UPLOAD_ERR_NO_FILE) {
+
+                $file = $_FILES['screenshot'];
+
+                if ($file['error'] !== UPLOAD_ERR_OK) {
+                    throw new RuntimeException('The screenshot upload failed.');
+                }
+
+                $maxFileSize = 5 * 1024 * 1024;
+
+                if ($file['size'] > $maxFileSize || $file['size'] <= 0) {
+                    throw new RuntimeException('The screenshot must be no larger than 5 MB.');
+                }
+
+                $finfo = new finfo(FILEINFO_MIME_TYPE);
+                $mimeType = $finfo->file($file['tmp_name']);
+
+                $allowedTypes = [
+                    'image/jpeg' => 'jpg',
+                    'image/png' => 'png',
+                    'image/webp' => 'webp'
+                ];
+
+                if (!isset($allowedTypes[$mimeType])) {
+                    throw new RuntimeException(
+                        'Only JPEG, PNG and WEBP screenshots are allowed.'
+                    );
+                }
+
+                if (@getimagesize($file['tmp_name']) === false) {
+                    throw new RuntimeException('The uploaded file is not a valid image.');
+                }
+
+                $uploadDirectory = __DIR__ . '/assets/uploads/';
+
+                if (!is_dir($uploadDirectory) &&
+                    !mkdir($uploadDirectory, 0755, true) &&
+                    !is_dir($uploadDirectory)) {
+                    throw new RuntimeException('The upload directory is unavailable.');
+                }
+
+                $fileName = bin2hex(random_bytes(16)) .
+                    '.' . $allowedTypes[$mimeType];
+
+                $destination = $uploadDirectory . $fileName;
+
+                if (!move_uploaded_file($file['tmp_name'], $destination)) {
+                    throw new RuntimeException('The screenshot could not be saved.');
+                }
+
+                $uploadedFile = $destination;
+                $screenshotPath = '/assets/uploads/' . $fileName;
+            }
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO tickets
+                (user_id, title, description, priority, screenshot_path)
+                VALUES (?, ?, ?, ?, ?)'
+            );
+
+            $stmt->execute([
+                $_SESSION['user_id'],
+                $title,
+                $description,
+                $priority,
+                $screenshotPath
+            ]);
+
+            header('Location: /index.php');
+            exit;
+
+        } catch (RuntimeException $e) {
+            if ($uploadedFile !== null && is_file($uploadedFile)) {
+                unlink($uploadedFile);
+            }
+
+            $error = $e->getMessage();
+
+        } catch (Throwable $e) {
+            if ($uploadedFile !== null && is_file($uploadedFile)) {
+                unlink($uploadedFile);
+            }
+
+            error_log('SupportCare ticket creation failed: ' . $e->getMessage());
+            $error = 'We could not submit your ticket. Please try again.';
+        }
     }
 }
 
@@ -46,37 +130,76 @@ require_once __DIR__ . '/includes/sidebar.php';
 
 <div class="card shadow-sm border-0">
     <div class="card-body p-4">
-        <?php if ($error): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+
+        <?php if ($error !== ''): ?>
+            <div class="alert alert-danger" role="alert">
+                <?= e($error) ?>
+            </div>
         <?php endif; ?>
 
-        <form method="POST" action="create_ticket.php" enctype="multipart/form-data">
+        <form method="POST" action="/create_ticket.php"
+              enctype="multipart/form-data">
+
+            <?= csrf_field() ?>
+
             <div class="mb-3">
-                <label class="form-label">Issue Title</label>
-                <input type="text" name="title" class="form-control" required placeholder="e.g. Cannot connect to office Wi-Fi">
+                <label for="title" class="form-label">Issue Title</label>
+                <input
+                    type="text"
+                    id="title"
+                    name="title"
+                    class="form-control"
+                    maxlength="255"
+                    required
+                    value="<?= e($title) ?>"
+                    placeholder="e.g. Cannot connect to office Wi-Fi"
+                >
             </div>
 
             <div class="mb-3">
-                <label class="form-label">Priority</label>
-                <select name="priority" class="form-select">
-                    <option value="Low">Low</option>
-                    <option value="Medium" selected>Medium</option>
-                    <option value="High">High</option>
-                    <option value="Urgent">Urgent</option>
+                <label for="priority" class="form-label">Priority</label>
+                <select id="priority" name="priority" class="form-select">
+                    <?php foreach ($allowedPriorities as $option): ?>
+                        <option value="<?= e($option) ?>"
+                            <?= $priority === $option ? 'selected' : '' ?>>
+                            <?= e($option) ?>
+                        </option>
+                    <?php endforeach; ?>
                 </select>
             </div>
 
             <div class="mb-3">
-                <label class="form-label">Description</label>
-                <textarea name="description" class="form-control" rows="5" required placeholder="Provide details about your technical issue..."></textarea>
+                <label for="description" class="form-label">Description</label>
+                <textarea
+                    id="description"
+                    name="description"
+                    class="form-control"
+                    rows="5"
+                    required
+                    placeholder="Provide details about your technical issue..."
+                ><?= e($description) ?></textarea>
             </div>
 
             <div class="mb-3">
-                <label class="form-label">Upload Screenshot (Optional)</label>
-                <input type="file" name="screenshot" class="form-control" accept="image/*">
+                <label for="screenshot" class="form-label">
+                    Upload Screenshot (Optional)
+                </label>
+                <input
+                    type="file"
+                    id="screenshot"
+                    name="screenshot"
+                    class="form-control"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                >
+                <small class="text-muted">
+                    JPEG, PNG or WEBP. Maximum file size: 5 MB.
+                </small>
             </div>
 
-            <button type="submit" class="btn btn-primary"><i class="bi bi-send"></i> Submit Ticket</button>
+            <button type="submit" class="btn btn-primary">
+                <i class="bi bi-send"></i> Submit Ticket
+            </button>
+
             <a href="/index.php" class="btn btn-secondary">Cancel</a>
         </form>
     </div>

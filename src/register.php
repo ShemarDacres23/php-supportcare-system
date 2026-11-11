@@ -1,45 +1,45 @@
 <?php
 require_once __DIR__ . '/db.php';
 
-// Feedback messages shown to the user.
 $error = '';
 $success = false;
 
-// Preserve non-sensitive form values if validation fails.
 $full_name = '';
 $email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_valid_csrf();
+
     $full_name = trim($_POST['full_name'] ?? '');
     $email = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
     $confirm_password = $_POST['confirm_password'] ?? '';
 
-    // 1. Check that required fields are supplied.
-    if ($full_name === '' || $email === '' ||
-        $password === '' || $confirm_password === '') {
+    if (
+        $full_name === '' ||
+        $email === '' ||
+        $password === '' ||
+        $confirm_password === ''
+    ) {
         $error = 'Please complete all required fields.';
 
-    // 2. Validate the full name.
     } elseif (strlen($full_name) < 2 || strlen($full_name) > 100) {
         $error = 'Your full name must be between 2 and 100 characters.';
 
-    // 3. Validate the email address on the server.
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) ||
-              strlen($email) > 150) {
+    } elseif (
+        !filter_var($email, FILTER_VALIDATE_EMAIL) ||
+        strlen($email) > 150
+    ) {
         $error = 'Please enter a valid email address.';
 
-    // 4. Require a stronger minimum password length.
     } elseif (strlen($password) < 8) {
         $error = 'Your password must contain at least 8 characters.';
 
-    // 5. Make sure both password entries match.
     } elseif ($password !== $confirm_password) {
         $error = 'The passwords do not match. Please try again.';
 
     } else {
         try {
-            // Use a prepared statement to check for duplicate emails.
             $check = $pdo->prepare(
                 'SELECT id FROM users WHERE email = ?'
             );
@@ -48,13 +48,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($check->fetch()) {
                 $error = 'That email address is already registered.';
             } else {
-                // Never store the original password in the database.
                 $hashed_password = password_hash(
                     $password,
                     PASSWORD_DEFAULT
                 );
 
-                // New registrations receive the regular user role.
+                if ($hashed_password === false) {
+                    throw new RuntimeException(
+                        'Password hashing failed.'
+                    );
+                }
+
                 $stmt = $pdo->prepare(
                     "INSERT INTO users (full_name, email, password, role)
                      VALUES (?, ?, ?, 'user')"
@@ -67,14 +71,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
 
                 $success = true;
-
-                // Clear the form values after successful registration.
                 $full_name = '';
                 $email = '';
+
+                // Rotate the token after successful registration.
+                unset($_SESSION['csrf_token']);
             }
+
         } catch (PDOException $e) {
-            // Log technical details on the server, not in the browser.
             error_log('Registration failed: ' . $e->getMessage());
+
+            if ($e->getCode() === '23000') {
+                $error = 'That email address is already registered.';
+            } else {
+                $error = 'We could not complete registration right now. Please try again.';
+            }
+
+        } catch (RuntimeException $e) {
+            error_log('Registration security error: ' . $e->getMessage());
             $error = 'We could not complete registration right now. Please try again.';
         }
     }
@@ -96,7 +110,7 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                 <?php if ($error !== ''): ?>
                     <div class="alert alert-danger" role="alert">
-                        <?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?>
+                        <?= e($error) ?>
                     </div>
                 <?php endif; ?>
 
@@ -108,6 +122,8 @@ require_once __DIR__ . '/includes/sidebar.php';
                 <?php endif; ?>
 
                 <form method="POST" action="/register.php">
+                    <?= csrf_field() ?>
+
                     <div class="mb-3">
                         <label for="full_name" class="form-label fw-semibold">
                             Full Name
@@ -121,7 +137,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                             minlength="2"
                             maxlength="100"
                             autocomplete="name"
-                            value="<?= htmlspecialchars($full_name, ENT_QUOTES, 'UTF-8') ?>"
+                            value="<?= e($full_name) ?>"
                             placeholder="John Doe"
                         >
                     </div>
@@ -138,7 +154,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                             required
                             maxlength="150"
                             autocomplete="email"
-                            value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"
+                            value="<?= e($email) ?>"
                             placeholder="john@example.com"
                         >
                     </div>
