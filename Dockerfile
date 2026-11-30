@@ -1,4 +1,5 @@
 FROM php:8.2-apache
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 # Install required PHP extensions for MySQL and file uploads
 RUN apt-get update && apt-get install -y \

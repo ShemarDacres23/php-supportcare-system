@@ -33,7 +33,7 @@ $is_auth_page = in_array(
 <body class="bg-light">
 
 <nav class="navbar navbar-expand-lg navbar-dark navbar-modern sticky-top shadow-sm">
-    <div class="container-fluid px-4">
+    <div class="container-fluid px-3 px-md-4">
 
         <a class="navbar-brand d-flex align-items-center gap-2 fw-bold"
            href="/index.php">
@@ -52,6 +52,19 @@ $is_auth_page = in_array(
 
             <?php if (isset($_SESSION['user_id'])): ?>
 
+                <!-- Mobile navigation toggle -->
+                <button
+                    class="btn btn-outline-light d-md-none mobile-nav-toggle"
+                    type="button"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#mobileSidebar"
+                    aria-controls="mobileSidebar"
+                    aria-label="Open navigation menu"
+                >
+                    <i class="bi bi-list fs-4"></i>
+                </button>
+
+                <!-- User profile dropdown -->
                 <div class="dropdown">
 
                     <button

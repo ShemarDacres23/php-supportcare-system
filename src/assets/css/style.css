@@ -15,9 +15,35 @@ body {
     backdrop-filter: blur(10px);
 }
 
-/* Modern Sidebar Styling */
+/* Mobile navigation button */
+.mobile-nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 8px;
+}
+
+/* Mobile offcanvas sidebar */
+.mobile-sidebar {
+    width: min(300px, 85vw);
+    border: 0;
+}
+
+.mobile-sidebar .offcanvas-header {
+    min-height: 70px;
+}
+
+.mobile-sidebar .sidebar-nav .nav-link {
+    padding: 0.85rem 1rem;
+}
+
+/* Modern Desktop Sidebar Styling */
 .sidebar-modern {
     width: var(--sidebar-width);
+    min-width: var(--sidebar-width);
     height: calc(100vh - 60px);
     position: sticky;
     top: 60px;
@@ -49,6 +75,11 @@ body {
     color: #0d6efd;
     background-color: #e7f0ff;
     font-weight: 600;
+}
+
+/* Main application content */
+main {
+    min-width: 0;
 }
 
 /* Metric Cards */
@@ -121,4 +152,30 @@ body {
     border-radius: 50%;
     display: inline-block;
     margin-right: 6px;
+}
+
+/* Small-screen adjustments */
+@media (max-width: 767.98px) {
+    main {
+        width: 100%;
+        padding: 1rem !important;
+    }
+
+    .navbar-modern .container-fluid {
+        padding-left: 0.75rem;
+        padding-right: 0.75rem;
+    }
+
+    .navbar-brand {
+        font-size: 1rem;
+        margin-right: 0.5rem;
+    }
+
+    .navbar-brand .fs-6 {
+        font-size: 0.8rem !important;
+    }
+
+    .custom-table {
+        min-width: 650px;
+    }
 }
