@@ -1,10 +1,11 @@
 <?php
 /**
  * SupportCare - View and Manage Support Tickets
- * Includes role-based ticket management and ticket messaging.
+ * MVC entry point: request handling is delegated to TicketController.
  */
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/Controllers/TicketController.php';
 
 // Require authentication.
 if (!isset($_SESSION['user_id'], $_SESSION['user_role'])) {
@@ -17,347 +18,88 @@ $isAdmin = $_SESSION['user_role'] === 'admin';
 
 // Validate ticket ID.
 $ticketId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
-
 if (!$ticketId || $ticketId < 1) {
     header('Location: /index.php');
     exit;
 }
 
+$ticketController = new TicketController($pdo);
 $error = '';
 $success = '';
 
-// Retrieve ticket and its owner.
-$stmt = $pdo->prepare(
-    'SELECT tickets.*, users.full_name, users.email
-     FROM tickets
-     INNER JOIN users ON tickets.user_id = users.id
-     WHERE tickets.id = :ticket_id
-     LIMIT 1'
-);
-
-$stmt->execute(['ticket_id' => $ticketId]);
-$ticket = $stmt->fetch();
-
-if (!$ticket) {
-    http_response_code(404);
+// Load the ticket and enforce ownership before processing any action.
+$details = $ticketController->getTicketDetails($ticketId, $currentUserId, $isAdmin);
+if (!$details['success']) {
+    if (($details['error'] ?? '') === 'You are not authorized to view this ticket.') {
+        http_response_code(403);
+    } elseif (($details['error'] ?? '') === 'Ticket not found.') {
+        http_response_code(404);
+    }
     header('Location: /index.php');
     exit;
 }
 
-// Enforce ticket ownership.
-$isOwner = (int) $ticket['user_id'] === $currentUserId;
+$ticket = $details['ticket'];
+$messages = $details['messages'];
 
-if (!$isAdmin && !$isOwner) {
-    http_response_code(403);
-    header('Location: /index.php');
-    exit;
-}
-
-// Handle submitted actions.
+// Handle state-changing actions through the controller.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_valid_csrf();
-
     $action = $_POST['action'] ?? '';
+    $result = ['success' => false, 'error' => 'Invalid ticket management action.'];
 
-    try {
-
-        /*
-         * ADMIN ONLY: UPDATE TICKET DETAILS.
-         */
-        if ($action === 'update_details') {
-
-            if (!$isAdmin) {
-                http_response_code(403);
-                exit('Only administrators can edit ticket details.');
-            }
-
-            $title = trim($_POST['title'] ?? '');
-            $description = trim($_POST['description'] ?? '');
-            $priority = $_POST['priority'] ?? '';
-
-            $allowedPriorities = [
-                'Low',
-                'Medium',
-                'High',
-                'Urgent'
-            ];
-
-            if ($title === '' || $description === '') {
-                $error = 'Please complete the ticket title and description.';
-            } elseif (strlen($title) > 255) {
-                $error = 'The ticket title cannot exceed 255 characters.';
-            } elseif (!in_array($priority, $allowedPriorities, true)) {
-                $error = 'Please select a valid ticket priority.';
-            } else {
-                $update = $pdo->prepare(
-                    'UPDATE tickets
-                     SET title = :title,
-                         description = :description,
-                         priority = :priority
-                     WHERE id = :ticket_id'
-                );
-
-                $update->execute([
-                    'title' => $title,
-                    'description' => $description,
-                    'priority' => $priority,
-                    'ticket_id' => $ticketId
-                ]);
-
-                header(
-                    'Location: /view_ticket.php?id=' .
-                    $ticketId . '&updated=1'
-                );
+    if ($action === 'update_details') {
+        if (!$isAdmin) {
+            http_response_code(403);
+            exit('Only administrators can edit ticket details.');
+        }
+        $result = $ticketController->updateDetails($ticketId, $_POST);
+        if ($result['success']) {
+            header('Location: /view_ticket.php?id=' . $ticketId . '&updated=1');
+            exit;
+        }
+    } elseif ($action === 'update_status') {
+        if (!$isAdmin) {
+            http_response_code(403);
+            exit('Only administrators can change ticket status.');
+        }
+        $result = $ticketController->updateStatus($ticketId, (string) ($_POST['status'] ?? ''));
+        if ($result['success']) {
+            if (($_POST['return_to'] ?? '') === 'dashboard') {
+                header('Location: /index.php?status_updated=1');
                 exit;
             }
+            header('Location: /view_ticket.php?id=' . $ticketId . '&status_updated=1');
+            exit;
         }
-
-        /*
-         * ADMIN ONLY: UPDATE TICKET STATUS.
-         * Send an email only when status changes TO Resolved.
-         */
-        elseif ($action === 'update_status') {
-
-            if (!$isAdmin) {
-                http_response_code(403);
-                exit('Only administrators can change ticket status.');
-            }
-
-            $newStatus = $_POST['status'] ?? '';
-
-            $allowedStatuses = [
-                'Open',
-                'In Progress',
-                'Resolved',
-                'Closed'
-            ];
-
-            if (!in_array($newStatus, $allowedStatuses, true)) {
-                $error = 'Please select a valid ticket status.';
-            } else {
-
-                $previousStatus = $ticket['status'];
-
-                $update = $pdo->prepare(
-                    'UPDATE tickets
-                     SET status = :status
-                     WHERE id = :ticket_id'
-                );
-
-                $update->execute([
-                    'status' => $newStatus,
-                    'ticket_id' => $ticketId
-                ]);
-
-                // Notify the client only on a genuine transition
-                // from another status to Resolved.
-                if (
-                    $newStatus === 'Resolved' &&
-                    $previousStatus !== 'Resolved'
-                ) {
-                    require_once __DIR__ . '/includes/mailer.php';
-
-                    $safeName = htmlspecialchars(
-                        $ticket['full_name'],
-                        ENT_QUOTES | ENT_SUBSTITUTE,
-                        'UTF-8'
-                    );
-
-                    $safeTitle = htmlspecialchars(
-                        $ticket['title'],
-                        ENT_QUOTES | ENT_SUBSTITUTE,
-                        'UTF-8'
-                    );
-
-                    $ticketNumber = (int) $ticket['id'];
-
-                    $subject = 'Your SupportCare Ticket #' .
-                        $ticketNumber . ' Has Been Resolved';
-
-                    $htmlBody = '
-                        <div style="font-family:Arial,sans-serif;line-height:1.6;">
-                            <h2>SupportCare Corporate IT Solutions</h2>
-
-                            <p>Hello ' . $safeName . ',</p>
-
-                            <p>
-                                We are pleased to inform you that your
-                                support ticket has been marked as
-                                <strong>Resolved</strong>.
-                            </p>
-
-                            <p>
-                                <strong>Ticket Number:</strong> #' .
-                                $ticketNumber . '<br>
-                                <strong>Issue:</strong> ' . $safeTitle . '
-                            </p>
-
-                            <p>
-                                Please log in to your SupportCare account
-                                if you would like to review your ticket
-                                or send us a message.
-                            </p>
-
-                            <p>
-                                Thank you for using SupportCare.
-                            </p>
-
-                            <p>
-                                SupportCare Corporate IT Solutions
-                            </p>
-                        </div>
-                    ';
-
-                    $plainBody =
-                        "Hello " . $ticket['full_name'] . ",\n\n" .
-                        "Your SupportCare ticket #" . $ticketNumber .
-                        " (" . $ticket['title'] . ") has been marked Resolved.\n\n" .
-                        "Please log in to your SupportCare account to review it.\n\n" .
-                        "SupportCare Corporate IT Solutions";
-
-                    // Email failure must not undo the status update.
-                    $emailSent = send_supportcare_email(
-                        $ticket['email'],
-                        $ticket['full_name'],
-                        $subject,
-                        $htmlBody,
-                        $plainBody
-                    );
-
-                    if (!$emailSent) {
-                        error_log(
-                            'Resolution notification could not be sent for ticket #' .
-                            $ticketNumber
-                        );
-                    }
-                }
-
-                // Dashboard modal requests return to dashboard.
-                if (($_POST['return_to'] ?? '') === 'dashboard') {
-                    header('Location: /index.php?status_updated=1');
-                    exit;
-                }
-
-                header(
-                    'Location: /view_ticket.php?id=' .
-                    $ticketId . '&status_updated=1'
-                );
-                exit;
-            }
+    } elseif ($action === 'send_message') {
+        $result = $ticketController->sendMessage($ticketId, $currentUserId, $isAdmin, $_POST);
+        if ($result['success']) {
+            header('Location: /view_ticket.php?id=' . $ticketId . '&message_sent=1');
+            exit;
         }
-
-        /*
-         * CLIENT AND ADMIN: SEND A TICKET MESSAGE.
-         */
-        elseif ($action === 'send_message') {
-
-            $message = trim($_POST['message'] ?? '');
-            $messageType = $_POST['message_type'] ?? 'message';
-
-            if ($message === '') {
-                $error = 'Please enter a message before submitting.';
-            } elseif (strlen($message) > 5000) {
-                $error = 'Your message cannot exceed 5,000 characters.';
-            } elseif (
-                !in_array(
-                    $messageType,
-                    ['message', 'no_longer_needed'],
-                    true
-                )
-            ) {
-                $error = 'Please select a valid message type.';
-            } elseif ($isAdmin && $messageType !== 'message') {
-                $error = 'Administrators can only send normal replies.';
-            } else {
-
-                $insert = $pdo->prepare(
-                    'INSERT INTO ticket_messages
-                        (ticket_id, user_id, message, message_type)
-                     VALUES
-                        (:ticket_id, :user_id, :message, :message_type)'
-                );
-
-                $insert->execute([
-                    'ticket_id' => $ticketId,
-                    'user_id' => $currentUserId,
-                    'message' => $message,
-                    'message_type' => $messageType
-                ]);
-                
-                // Update the ticket's Last Updated timestamp after a message is saved.
-                $updateTicketDate = $pdo->prepare(
-                    'UPDATE tickets
-                    SET updated_at = NOW()
-                    WHERE id = :ticket_id'
-                );
-
-                $updateTicketDate->execute([
-                    'ticket_id' => $ticketId
-                ]);
-
-                header(
-                    'Location: /view_ticket.php?id=' .
-                    $ticketId . '&message_sent=1'
-                );
-                exit;
-            }
-
-        } else {
-            $error = 'Invalid ticket management action.';
-        }
-
-    } catch (PDOException $e) {
-        error_log(
-            'SupportCare ticket operation error: ' . $e->getMessage()
-        );
-
-        $error = 'The operation could not be completed. Please try again.';
     }
+
+    $error = $result['error'] ?? 'The operation could not be completed. Please try again.';
 }
 
-// Display confirmation messages.
+// Display confirmation messages after redirects.
 if (isset($_GET['updated'])) {
     $success = 'Ticket details updated successfully.';
-
 } elseif (isset($_GET['status_updated'])) {
     $success = 'Ticket status updated successfully.';
-
 } elseif (isset($_GET['message_sent'])) {
     $success = 'Your message was sent successfully.';
 }
 
-// Reload ticket details.
-$stmt = $pdo->prepare(
-    'SELECT tickets.*, users.full_name, users.email
-     FROM tickets
-     INNER JOIN users ON tickets.user_id = users.id
-     WHERE tickets.id = :ticket_id
-     LIMIT 1'
-);
-
-$stmt->execute(['ticket_id' => $ticketId]);
-$ticket = $stmt->fetch();
-
-if (!$ticket) {
+// Reload ticket and conversation after a failed submission or successful GET.
+$details = $ticketController->getTicketDetails($ticketId, $currentUserId, $isAdmin);
+if (!$details['success']) {
     header('Location: /index.php');
     exit;
 }
-
-// Retrieve the ticket conversation.
-$messageStmt = $pdo->prepare(
-    'SELECT ticket_messages.*,
-            users.full_name,
-            users.role
-     FROM ticket_messages
-     INNER JOIN users
-        ON ticket_messages.user_id = users.id
-     WHERE ticket_messages.ticket_id = :ticket_id
-     ORDER BY ticket_messages.created_at ASC,
-              ticket_messages.id ASC'
-);
-
-$messageStmt->execute(['ticket_id' => $ticketId]);
-$messages = $messageStmt->fetchAll();
+$ticket = $details['ticket'];
+$messages = $details['messages'];
 
 require_once __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/sidebar.php';

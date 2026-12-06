@@ -1,14 +1,17 @@
 <?php
-require_once __DIR__ . '/db.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header('Location: /login.php');
-    exit;
-}
+require_once __DIR__ . '/Core/bootstrap.php';
+require_once __DIR__ . '/Controllers/TicketController.php';
 
-if ($_SESSION['user_role'] !== 'admin') {
+// Only administrators may delete support tickets.
+if (($_SESSION['user_role'] ?? '') !== 'admin') {
     http_response_code(403);
     exit('Access denied.');
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit('Method not allowed.');
 }
 
 require_valid_csrf();
@@ -20,36 +23,13 @@ if (!$ticketId || $ticketId < 1) {
     exit('Invalid ticket ID.');
 }
 
-try {
-    $stmt = $pdo->prepare(
-        'SELECT screenshot_path FROM tickets WHERE id = ?'
-    );
-    $stmt->execute([$ticketId]);
-    $ticket = $stmt->fetch();
+$controller = new TicketController($pdo);
+$result = $controller->deleteTicket((int) $ticketId);
 
-    if ($ticket) {
-        $delete = $pdo->prepare('DELETE FROM tickets WHERE id = ?');
-        $delete->execute([$ticketId]);
-
-        if ($delete->rowCount() > 0 && !empty($ticket['screenshot_path'])) {
-            $uploadPrefix = '/assets/uploads/';
-
-            if (strpos($ticket['screenshot_path'], $uploadPrefix) === 0) {
-                $fileName = basename($ticket['screenshot_path']);
-                $filePath = __DIR__ . '/assets/uploads/' . $fileName;
-
-                if (is_file($filePath)) {
-                    unlink($filePath);
-                }
-            }
-        }
-    }
-
-    header('Location: /index.php');
-    exit;
-
-} catch (PDOException $e) {
-    error_log('SupportCare ticket deletion failed: ' . $e->getMessage());
-    http_response_code(500);
-    exit('The ticket could not be deleted. Please try again.');
+if (!$result['success']) {
+    http_response_code(($result['error'] ?? '') === 'Ticket not found.' ? 404 : 500);
+    exit($result['error'] ?? 'The ticket could not be deleted. Please try again.');
 }
+
+header('Location: /index.php');
+exit;
