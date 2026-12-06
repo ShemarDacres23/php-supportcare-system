@@ -1,34 +1,74 @@
-CREATE DATABASE IF NOT EXISTS supportcare_db;
+-- SupportCare Corporate IT Solutions
+-- Complete database initialization script.
+-- Creates all three application tables and their foreign-key relationships.
+-- No demo users are inserted. Register accounts through the application.
+
+CREATE DATABASE IF NOT EXISTS supportcare_db
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
 USE supportcare_db;
 
--- Table for Users
+-- 1. Users
 CREATE TABLE IF NOT EXISTS users (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id INT NOT NULL AUTO_INCREMENT,
     full_name VARCHAR(100) NOT NULL,
-    email VARCHAR(150) NOT NULL UNIQUE,
+    email VARCHAR(150) NOT NULL,
     password VARCHAR(255) NOT NULL,
-    role ENUM('user', 'admin') DEFAULT 'user',
-    is_active TINYINT(1) DEFAULT 1,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+    role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
 
--- Table for Tickets
+-- 2. Tickets
+-- Each ticket belongs to the user who submitted it.
 CREATE TABLE IF NOT EXISTS tickets (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id INT NOT NULL AUTO_INCREMENT,
     user_id INT NOT NULL,
     title VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
-    priority ENUM('Low', 'Medium', 'High', 'Urgent') DEFAULT 'Medium',
-    status ENUM('Open', 'In Progress', 'Resolved', 'Closed') DEFAULT 'Open',
-    screenshot_path VARCHAR(255) NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
+    priority ENUM('Low', 'Medium', 'High', 'Urgent') NOT NULL DEFAULT 'Medium',
+    status ENUM('Open', 'In Progress', 'Resolved', 'Closed') NOT NULL DEFAULT 'Open',
+    screenshot_path VARCHAR(255) DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_tickets_user_id (user_id),
+    CONSTRAINT fk_tickets_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
 
--- Insert Default Demo Admin and User accounts
--- Default Password for both: Password123!
-INSERT INTO users (full_name, email, password, role, is_active) VALUES 
-('System Admin', 'admin@supportcare.com', '$2y$10$wE9sR8v4N8/fKx2O1sXJp.S/YF2z/3B9p7J5v6x7Q8Y9Z0a1b2c3d', 'admin', 1),
-('Salena Calbert', 'salena@supportcare.com', '$2y$10$wE9sR8v4N8/fKx2O1sXJp.S/YF2z/3B9p7J5v6x7Q8Y9Z0a1b2c3d', 'user', 1)
-ON DUPLICATE KEY UPDATE id=id;
+-- 3. Ticket messages
+-- Each message belongs to one ticket and the user who sent it.
+CREATE TABLE IF NOT EXISTS ticket_messages (
+    id INT NOT NULL AUTO_INCREMENT,
+    ticket_id INT NOT NULL,
+    user_id INT NOT NULL,
+    message TEXT NOT NULL,
+    message_type ENUM('message', 'no_longer_needed') NOT NULL DEFAULT 'message',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_ticket_messages_ticket_created (ticket_id, created_at),
+    KEY idx_ticket_messages_user_id (user_id),
+    CONSTRAINT fk_ticket_messages_ticket
+        FOREIGN KEY (ticket_id) REFERENCES tickets (id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_ticket_messages_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+-- Relationship summary:
+-- users.id 1 ---- many tickets.user_id
+-- tickets.id 1 ---- many ticket_messages.ticket_id
+-- users.id 1 ---- many ticket_messages.user_id

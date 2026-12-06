@@ -324,41 +324,44 @@ $allowedStatuses = $isAdmin
                                 >
                                     <i class="bi bi-three-dots-vertical"></i>
                                 </button>
-
+                                                                
                                 <ul class="dropdown-menu dropdown-menu-end border-0 shadow">
 
+                                    <!-- Both clients and admins can view tickets -->
                                     <li>
                                         <a class="dropdown-item"
-                                           href="/view_ticket.php?id=<?= $ticketId ?>">
+                                        href="/view_ticket.php?id=<?= $ticketId ?>">
                                             <i class="bi bi-eye me-2"></i>
                                             View Ticket
                                         </a>
                                     </li>
 
-                                    <li>
-                                        <a class="dropdown-item"
-                                           href="/view_ticket.php?id=<?= $ticketId ?>#edit-ticket">
-                                            <i class="bi bi-pencil-square me-2"></i>
-                                            Edit Ticket
-                                        </a>
-                                    </li>
-
-                                    <li>
-                                        <button
-                                            type="button"
-                                            class="dropdown-item"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#updateStatusModal"
-                                            data-ticket-id="<?= $ticketId ?>"
-                                            data-ticket-title="<?= e($ticket['title']) ?>"
-                                            data-current-status="<?= e($ticketStatus) ?>"
-                                        >
-                                            <i class="bi bi-arrow-repeat me-2"></i>
-                                            Update Status
-                                        </button>
-                                    </li>
-
                                     <?php if ($isAdmin): ?>
+
+                                        <!-- Admin-only actions -->
+                                        <li>
+                                            <a class="dropdown-item"
+                                            href="/view_ticket.php?id=<?= $ticketId ?>#edit-ticket">
+                                                <i class="bi bi-pencil-square me-2"></i>
+                                                Edit Ticket
+                                            </a>
+                                        </li>
+
+                                        <li>
+                                            <button
+                                                type="button"
+                                                class="dropdown-item"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#updateStatusModal"
+                                                data-ticket-id="<?= $ticketId ?>"
+                                                data-ticket-title="<?= e($ticket['title']) ?>"
+                                                data-current-status="<?= e($ticketStatus) ?>"
+                                            >
+                                                <i class="bi bi-arrow-repeat me-2"></i>
+                                                Update Status
+                                            </button>
+                                        </li>
+
                                         <li><hr class="dropdown-divider"></li>
 
                                         <li>
@@ -370,8 +373,8 @@ $allowedStatuses = $isAdmin
                                                 <?= csrf_field() ?>
 
                                                 <input type="hidden"
-                                                       name="id"
-                                                       value="<?= $ticketId ?>">
+                                                    name="id"
+                                                    value="<?= $ticketId ?>">
 
                                                 <button type="submit"
                                                         class="dropdown-item text-danger">
@@ -380,9 +383,22 @@ $allowedStatuses = $isAdmin
                                                 </button>
                                             </form>
                                         </li>
+
+                                    <?php else: ?>
+
+                                        <!-- Client-only action -->
+                                        <li>
+                                            <a class="dropdown-item"
+                                            href="/view_ticket.php?id=<?= $ticketId ?>#send-message">
+                                                <i class="bi bi-chat-dots me-2"></i>
+                                                Send Message
+                                            </a>
+                                        </li>
+
                                     <?php endif; ?>
 
                                 </ul>
+
                             </div>
                         </td>
 
